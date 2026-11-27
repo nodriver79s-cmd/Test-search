@@ -12,7 +12,6 @@
     background: #111; color: #eee;
     font-family: sans-serif; font-size: 17px; line-height: 1.5;
   }
-  h1 { font-size: 18px; margin: 0 0 8px; color: #8fd18f; }
   form { display: flex; margin-bottom: 8px; }
   #q {
     flex: 1; min-width: 0;
@@ -22,11 +21,9 @@
   }
   #go {
     font-size: 17px; padding: 8px 14px;
-    border: 2px solid #4a8f4a; border-left: 0; border-radius: 0 6px 6px 0;
-    background: #2d6a2d; color: #fff;
+    border: 2px solid #555; border-left: 0; border-radius: 0 6px 6px 0;
+    background: #3a3a3a; color: #fff;
   }
-  .row { margin: 6px 0; }
-  .row label { margin-right: 10px; font-size: 15px; }
   .web { display: flex; flex-wrap: wrap; margin: 6px -3px; }
   .web a {
     flex: 1 1 30%; margin: 3px; padding: 8px 4px;
@@ -48,17 +45,10 @@
 </style>
 </head>
 <body>
-<h1>글자검색</h1>
-
 <form id="f" action="#">
   <input id="q" type="search" placeholder="검색어 입력 후 Enter" autocomplete="off" autofocus>
   <button id="go" type="submit">검색</button>
 </form>
-
-<div class="row">
-  <label><input type="radio" name="lang" value="ko" checked> 한국어 위키</label>
-  <label><input type="radio" name="lang" value="en"> 영어 위키</label>
-</div>
 
 <div class="web" id="web"></div>
 <div id="recent"></div>
@@ -93,11 +83,7 @@
 
   function enc(s) { return encodeURIComponent(s); }
 
-  function lang() {
-    var r = document.getElementsByName('lang');
-    for (var i = 0; i < r.length; i++) { if (r[i].checked) { return r[i].value; } }
-    return 'ko';
-  }
+  function lang() { return 'ko'; }
 
   function setStatus(msg) { statusEl.textContent = msg; }
 
