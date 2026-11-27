@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>글자검색</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 10px;
+    background: #111; color: #eee;
+    font-family: sans-serif; font-size: 17px; line-height: 1.5;
+  }
+  h1 { font-size: 18px; margin: 0 0 8px; color: #8fd18f; }
+  form { display: flex; margin-bottom: 8px; }
+  #q {
+    flex: 1; min-width: 0;
+    font-size: 18px; padding: 8px;
+    border: 2px solid #555; border-radius: 6px 0 0 6px;
+    background: #000; color: #fff;
+  }
+  #go {
+    font-size: 17px; padding: 8px 14px;
+    border: 2px solid #4a8f4a; border-left: 0; border-radius: 0 6px 6px 0;
+    background: #2d6a2d; color: #fff;
+  }
+  .row { margin: 6px 0; }
+  .row label { margin-right: 10px; font-size: 15px; }
+  .web { display: flex; flex-wrap: wrap; margin: 6px -3px; }
+  .web a {
+    flex: 1 1 30%; margin: 3px; padding: 8px 4px;
+    text-align: center; font-size: 15px;
+    background: #222; color: #9cf; border: 1px solid #444; border-radius: 6px;
+    text-decoration: none;
+  }
+  #status { font-size: 14px; color: #aaa; min-height: 20px; }
+  .item { border-top: 1px solid #333; padding: 8px 0; }
+  .item .t { color: #ffd479; font-weight: bold; font-size: 17px; }
+  .item .x { color: #ddd; font-size: 16px; }
+  .item .more {
+    display: inline-block; margin-top: 4px; font-size: 14px;
+    color: #9cf; background: none; border: 1px solid #446; border-radius: 4px; padding: 3px 8px;
+  }
+  .full { white-space: pre-wrap; font-size: 16px; color: #eee; }
+  #recent a { color: #bbb; margin-right: 10px; font-size: 14px; }
+  .tip { margin-top: 14px; font-size: 13px; color: #888; border-top: 1px dashed #333; padding-top: 8px; }
+</style>
+</head>
+<body>
+<h1>글자검색</h1>
+
+<form id="f" action="#">
+  <input id="q" type="search" placeholder="검색어 입력 후 Enter" autocomplete="off" autofocus>
+  <button id="go" type="submit">검색</button>
+</form>
+
+<div class="row">
+  <label><input type="radio" name="lang" value="ko" checked> 한국어 위키</label>
+  <label><input type="radio" name="lang" value="en"> 영어 위키</label>
+</div>
+
+<div class="web" id="web"></div>
+<div id="recent"></div>
+<div id="status"></div>
+<div id="out"></div>
+
+<div class="tip">
+  위: 위키백과 요약(글자만, 이 화면에서 바로 표시)<br>
+  버튼: 웹 검색 결과(글자 위주 화면으로 이동)<br>
+  팁: 크롬 설정 → 사이트 설정 → 이미지 → 차단으로 하면 다른 사이트도 이미지 없이 빨라져요.
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var qEl = document.getElementById('q');
+  var outEl = document.getElementById('out');
+  var statusEl = document.getElementById('status');
+  var webEl = document.getElementById('web');
+  var recentEl = document.getElementById('recent');
+  var cbCount = 0;
+  var TIMEOUT_MS = 10000;
+  var RECENT_KEY = 'textsearch_recent';
+
+  // 웹 검색 엔진 (글자 위주 화면)
+  var ENGINES = [
+    { name: '덕덕고 라이트', url: function (q) { return 'https://lite.duckduckgo.com/lite/?kl=kr-kr&q=' + enc(q); } },
+    { name: '구글 웹', url: function (q) { return 'https://www.google.com/search?udm=14&hl=ko&q=' + enc(q); } },
+    { name: '네이버 웹문서', url: function (q) { return 'https://m.search.naver.com/search.naver?where=m_web&query=' + enc(q); } }
+  ];
+
+  function enc(s) { return encodeURIComponent(s); }
+
+  function lang() {
+    var r = document.getElementsByName('lang');
+    for (var i = 0; i < r.length; i++) { if (r[i].checked) { return r[i].value; } }
+    return 'ko';
+  }
+
+  function setStatus(msg) { statusEl.textContent = msg; }
+
+  function clear(el) { while (el.firstChild) { el.removeChild(el.firstChild); } }
+
+  // JSONP: 크롬 68·파일로 열기(file://)에서도 동작
+  function jsonp(url, onOk, onFail) {
+    var name = '__ts_cb' + (++cbCount);
+    var done = false;
+    var s = document.createElement('script');
+    var timer = setTimeout(function () { finish(); onFail('시간 초과'); }, TIMEOUT_MS);
+
+    function finish() {
+      done = true;
+      clearTimeout(timer);
+      try { delete window[name]; } catch (e) { window[name] = undefined; }
+      if (s.parentNode) { s.parentNode.removeChild(s); }
+    }
+
+    window[name] = function (data) {
+      if (done) { return; }
+      finish();
+      onOk(data);
+    };
+    s.onerror = function () { if (!done) { finish(); onFail('연결 실패'); } };
+    s.src = url + '&callback=' + name;
+    document.body.appendChild(s);
+  }
+
+  function apiBase(lg) { return 'https://' + lg + '.wikipedia.org/w/api.php?format=json&utf8=1'; }
+
+  function renderWeb(q) {
+    clear(webEl);
+    for (var i = 0; i < ENGINES.length; i++) {
+      var a = document.createElement('a');
+      a.textContent = ENGINES[i].name;
+      a.href = q ? ENGINES[i].url(q) : '#';
+      webEl.appendChild(a);
+    }
+  }
+
+  function loadRecent() {
+    try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; }
+  }
+
+  function saveRecent(q) {
+    var list = loadRecent();
+    var next = [q];
+    for (var i = 0; i < list.length && next.length < 6; i++) {
+      if (list[i] !== q) { next.push(list[i]); }
+    }
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch (e) { /* 저장 불가 시 무시 */ }
+    renderRecent();
+  }
+
+  function renderRecent() {
+    clear(recentEl);
+    var list = loadRecent();
+    if (!list.length) { return; }
+    recentEl.appendChild(document.createTextNode('최근: '));
+    for (var i = 0; i < list.length; i++) {
+      (function (word) {
+        var a = document.createElement('a');
+        a.href = '#';
+        a.textContent = word;
+        a.onclick = function (e) { e.preventDefault(); qEl.value = word; search(); };
+        recentEl.appendChild(a);
+      })(list[i]);
+    }
+  }
+
+  function search() {
+    var q = qEl.value.replace(/^\s+|\s+$/g, '');
+    renderWeb(q);
+    clear(outEl);
+    if (!q) { setStatus(''); return; }
+    saveRecent(q);
+    setStatus('위키백과 찾는 중…');
+
+    var lg = lang();
+    var url = apiBase(lg) +
+      '&action=query&generator=search&gsrlimit=5&gsrsearch=' + enc(q) +
+      '&prop=extracts&exintro=1&explaintext=1&exchars=350&exlimit=5';
+
+    jsonp(url, function (data) {
+      var pages = (data && data.query && data.query.pages) ? data.query.pages : null;
+      if (!pages) { setStatus('위키백과 결과 없음 — 아래 버튼으로 웹 검색해 보세요.'); return; }
+      var arr = [];
+      for (var k in pages) { if (pages.hasOwnProperty(k)) { arr.push(pages[k]); } }
+      arr.sort(function (a, b) { return (a.index || 0) - (b.index || 0); });
+      setStatus('위키백과 ' + arr.length + '건');
+      for (var i = 0; i < arr.length; i++) { outEl.appendChild(makeItem(arr[i], lg)); }
+    }, function (why) {
+      setStatus('위키백과 ' + why + ' — 위 버튼으로 웹 검색은 가능해요.');
+    });
+  }
+
+  function makeItem(p, lg) {
+    var box = document.createElement('div');
+    box.className = 'item';
+
+    var t = document.createElement('div');
+    t.className = 't';
+    t.textContent = p.title;
+    box.appendChild(t);
+
+    var x = document.createElement('div');
+    x.className = 'x';
+    x.textContent = p.extract ? p.extract : '(요약 없음)';
+    box.appendChild(x);
+
+    var btn = document.createElement('button');
+    btn.className = 'more';
+    btn.type = 'button';
+    btn.textContent = '전체 글 보기 (글자만)';
+    btn.onclick = function () { loadFull(p.title, lg, box, btn); };
+    box.appendChild(btn);
+    return box;
+  }
+
+  function loadFull(title, lg, box, btn) {
+    btn.disabled = true;
+    btn.textContent = '불러오는 중…';
+    var url = apiBase(lg) +
+      '&action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&titles=' + enc(title);
+    jsonp(url, function (data) {
+      var pages = data && data.query && data.query.pages;
+      var text = '';
+      if (pages) { for (var k in pages) { if (pages.hasOwnProperty(k)) { text = pages[k].extract || ''; } } }
+      var full = document.createElement('div');
+      full.className = 'full';
+      full.textContent = text || '(본문 없음)';
+      box.replaceChild(full, box.querySelector('.x'));
+      btn.parentNode.removeChild(btn);
+    }, function (why) {
+      btn.disabled = false;
+      btn.textContent = why + ' — 다시 시도';
+    });
+  }
+
+  document.getElementById('f').onsubmit = function (e) { e.preventDefault(); qEl.blur(); search(); };
+
+  // 주소 뒤에 ?q=검색어 로 열면 바로 검색
+  var m = /[?&]q=([^&]*)/.exec(location.search);
+  if (m) { qEl.value = decodeURIComponent(m[1].replace(/\+/g, ' ')); search(); }
+  else { renderWeb(''); }
+  renderRecent();
+})();
+</script>
+</body>
+</html>
